@@ -12,6 +12,7 @@ export interface RegionConfig {
   tuikYieldKgPerHa: number;
   tuikYear: string;
   tuikSourceNote: Record<Locale, string>;
+  tmoPriceTlPerKg: number;
 }
 
 export const TURKEY_REGIONS: RegionConfig[] = [
@@ -27,6 +28,7 @@ export const TURKEY_REGIONS: RegionConfig[] = [
       tr: 'TÜİK Konya buğday ort. 368 kg/da',
       en: 'TÜİK Konya wheat avg. 3,680 kg/ha',
     },
+    tmoPriceTlPerKg: 11.2,
   },
   {
     id: 'cukurova',
@@ -40,6 +42,7 @@ export const TURKEY_REGIONS: RegionConfig[] = [
       tr: 'TÜİK Adana mısır ort. 1.085 kg/da',
       en: 'TÜİK Adana maize avg. 10,850 kg/ha',
     },
+    tmoPriceTlPerKg: 9.8,
   },
   {
     id: 'trakya',
@@ -53,8 +56,28 @@ export const TURKEY_REGIONS: RegionConfig[] = [
       tr: 'TÜİK Edirne ayçiçeği ort. 242 kg/da',
       en: 'TÜİK Edirne sunflower avg. 2,420 kg/ha',
     },
+    tmoPriceTlPerKg: 21.5,
   },
 ];
+
+export interface SprayWindowSlot {
+  time: string; // ISO string
+  hourLabel: string; // "09:00"
+  tempC: number;
+  windKmh: number;
+  rainProb: number;
+  humidity: number;
+  status: 'good' | 'caution' | 'avoid';
+  reasonTr: string;
+  reasonEn: string;
+}
+
+export interface FrostAlertSummary {
+  hasFrostRisk: boolean;
+  minTemp48h: number;
+  frostHoursCount: number;
+  firstFrostLabel: string | null;
+}
 
 export interface LiveWeatherData {
   tempC: number;
@@ -69,7 +92,36 @@ export interface LiveWeatherData {
   soilMoisturePct: number;
   dailyEt0: number[]; // 7 days mm/day
   dailyDates: string[];
+  spraySlots48h: SprayWindowSlot[];
+  frostAlert: FrostAlertSummary;
   fetchedAt: string;
+}
+
+export interface DrawnParcel {
+  id: string;
+  name: string;
+  regionId: RegionId;
+  coords: [number, number][]; // [lon, lat]
+  areaHa: number;
+  createdAt: string;
+}
+
+// Geodesic area of a [lon, lat] polygon ring in hectares (spherical excess approximation)
+export function computeGeodesicAreaHa(coords: [number, number][]): number {
+  if (coords.length < 3) return 0;
+  const R = 6378137; // WGS84 Earth radius in meters
+  const rad = Math.PI / 180;
+  let area = 0;
+  for (let i = 0; i < coords.length; i++) {
+    const [lon1, lat1] = coords[i];
+    const [lon2, lat2] = coords[(i + 1) % coords.length];
+    area +=
+      (lon2 - lon1) *
+      rad *
+      (2 + Math.sin(lat1 * rad) + Math.sin(lat2 * rad));
+  }
+  const areaM2 = Math.abs((area * R * R) / 2);
+  return Number((areaM2 / 10000).toFixed(2));
 }
 
 export interface WorldBankAgriData {
@@ -148,7 +200,7 @@ export function computeSolarWindow(lat: number, lon: number, date = new Date()):
   };
 }
 
-// 1. Open-Meteo Live Weather + Agricultural Soil Moisture & ET0
+// 1. Open-Meteo Live Weather + Agricultural Soil Moisture, ET0 & 48h Spray Window
 export async function fetchOpenMeteo(
   lat: number,
   lon: number
@@ -157,21 +209,97 @@ export async function fetchOpenMeteo(
     `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}` +
     `&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m,weather_code` +
     `&daily=temperature_2m_max,temperature_2m_min,et0_fao_evapotranspiration` +
-    `&hourly=soil_moisture_0_to_1cm,relative_humidity_2m` +
+    `&hourly=temperature_2m,relative_humidity_2m,wind_speed_10m,precipitation_probability,soil_moisture_0_to_1cm` +
     `&forecast_days=7&timezone=Europe%2FIstanbul`;
 
   const res = await fetch(url);
   if (!res.ok) throw new Error(`Open-Meteo HTTP ${res.status}`);
   const data = await res.json();
 
+  const hourlyTimes: string[] = (data.hourly?.time ?? []).slice(0, 48);
+  const hourlyTemp: number[] = (data.hourly?.temperature_2m ?? []).slice(0, 48);
   const hourlyHum: number[] = (data.hourly?.relative_humidity_2m ?? []).slice(
     0,
-    24
+    48
   );
+  const hourlyWind: number[] = (data.hourly?.wind_speed_10m ?? []).slice(0, 48);
+  const hourlyRain: number[] = (
+    data.hourly?.precipitation_probability ?? []
+  ).slice(0, 48);
   const soilArr: number[] = (data.hourly?.soil_moisture_0_to_1cm ?? []).filter(
     (v: number | null) => typeof v === 'number'
   );
   const soilRaw = soilArr.length > 0 ? soilArr[0] : 0.28;
+
+  const spraySlots48h: SprayWindowSlot[] = hourlyTimes.map((iso, i) => {
+    const temp = Math.round(hourlyTemp[i] ?? 15);
+    const wind = Math.round(hourlyWind[i] ?? 8);
+    const rain = Math.round(hourlyRain[i] ?? 0);
+    const hum = Math.round(hourlyHum[i] ?? 60);
+
+    let status: SprayWindowSlot['status'] = 'good';
+    let reasonTr = 'İlaçlama için uygun';
+    let reasonEn = 'Optimal for spraying';
+
+    if (temp <= 2) {
+      status = 'avoid';
+      reasonTr = `Don riski (${temp}°C)`;
+      reasonEn = `Frost risk (${temp}°C)`;
+    } else if (wind > 20) {
+      status = 'avoid';
+      reasonTr = `Yüksek rüzgar (${wind} km/h)`;
+      reasonEn = `High wind drift (${wind} km/h)`;
+    } else if (rain >= 50) {
+      status = 'avoid';
+      reasonTr = `Yağış olasılığı %${rain}`;
+      reasonEn = `Rain probability ${rain}%`;
+    } else if (temp >= 32) {
+      status = 'avoid';
+      reasonTr = `Yüksek buharlaşma (${temp}°C)`;
+      reasonEn = `High evaporation (${temp}°C)`;
+    } else if (wind >= 14 || rain >= 25 || temp < 5 || temp > 28) {
+      status = 'caution';
+      reasonTr =
+        wind >= 14
+          ? `Orta rüzgar (${wind} km/h)`
+          : rain >= 25
+            ? `Hafif yağış riski (%${rain})`
+            : `Sınır sıcaklık (${temp}°C)`;
+      reasonEn =
+        wind >= 14
+          ? `Moderate wind (${wind} km/h)`
+          : rain >= 25
+            ? `Light rain risk (${rain}%)`
+            : `Marginal temp (${temp}°C)`;
+    }
+
+    return {
+      time: iso,
+      hourLabel: iso.slice(11, 16),
+      tempC: temp,
+      windKmh: wind,
+      rainProb: rain,
+      humidity: hum,
+      status,
+      reasonTr,
+      reasonEn,
+    };
+  });
+
+  const frostSlots = spraySlots48h.filter((s) => s.tempC <= 2);
+  const minTemp48h =
+    spraySlots48h.length > 0
+      ? Math.min(...spraySlots48h.map((s) => s.tempC))
+      : Math.round(data.daily?.temperature_2m_min?.[0] ?? 10);
+
+  const frostAlert: FrostAlertSummary = {
+    hasFrostRisk: frostSlots.length > 0,
+    minTemp48h,
+    frostHoursCount: frostSlots.length,
+    firstFrostLabel: frostSlots[0]
+      ? `${frostSlots[0].time.slice(5, 10)} ${frostSlots[0].hourLabel}`
+      : null,
+  };
 
   return {
     tempC: Math.round(data.current?.temperature_2m ?? 18),
@@ -181,11 +309,13 @@ export async function fetchOpenMeteo(
     weatherCode: data.current?.weather_code ?? 0,
     tempMax: Math.round(data.daily?.temperature_2m_max?.[0] ?? 26),
     tempMin: Math.round(data.daily?.temperature_2m_min?.[0] ?? 10),
-    humidityMax: hourlyHum.length ? Math.round(Math.max(...hourlyHum)) : 80,
-    humidityMin: hourlyHum.length ? Math.round(Math.min(...hourlyHum)) : 35,
+    humidityMax: hourlyHum.length ? Math.round(Math.max(...hourlyHum.slice(0, 24))) : 80,
+    humidityMin: hourlyHum.length ? Math.round(Math.min(...hourlyHum.slice(0, 24))) : 35,
     soilMoisturePct: Math.min(99, Math.max(10, Math.round(soilRaw * 100))),
     dailyEt0: data.daily?.et0_fao_evapotranspiration ?? [2.4, 2.8, 3.1, 2.2, 2.9, 2.5, 2.7],
     dailyDates: data.daily?.time ?? [],
+    spraySlots48h,
+    frostAlert,
     fetchedAt: new Date().toLocaleTimeString('tr-TR', {
       hour: '2-digit',
       minute: '2-digit',

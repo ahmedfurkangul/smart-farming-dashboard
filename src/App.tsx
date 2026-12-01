@@ -12,6 +12,7 @@ import { FIELD_PARCELS, FieldParcel, MapLayer } from './data/farmData';
 import { Locale, TRANSLATIONS } from './i18n';
 import {
   computeSolarWindow,
+  DrawnParcel,
   fetchOpenMeteo,
   fetchOsmFarmlands,
   fetchUsgsTurkeyQuakes,
@@ -24,6 +25,8 @@ import {
   WorldBankAgriData,
 } from './services/openData';
 
+const STORAGE_KEY = 'smart_farm_drawn_parcels_v1';
+
 export const App: React.FC = () => {
   const [locale, setLocale] = useState<Locale>('tr');
   const [activeTab, setActiveTab] = useState('Live Map');
@@ -35,6 +38,39 @@ export const App: React.FC = () => {
   );
   const [layer, setLayer] = useState<MapLayer>('satellite');
   const [zoom, setZoom] = useState(1.04);
+  const [mapMode, setMapMode] = useState<'aerial' | 'satellite-real'>('aerial');
+  const [drawnParcels, setDrawnParcels] = useState<DrawnParcel[]>(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const handleSaveParcel = (parcel: DrawnParcel) => {
+    setDrawnParcels((prev) => {
+      const next = [...prev, parcel];
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore storage quota errors
+      }
+      return next;
+    });
+  };
+
+  const handleDeleteParcel = (id: string) => {
+    setDrawnParcels((prev) => {
+      const next = prev.filter((p) => p.id !== id);
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   const [weather, setWeather] = useState<LiveWeatherData | null>(null);
   const [worldBank, setWorldBank] = useState<WorldBankAgriData | null>(null);
@@ -160,6 +196,12 @@ export const App: React.FC = () => {
               weather={weather}
               locale={locale}
               osmActive={osmParcels.length > 0}
+              region={region}
+              mapMode={mapMode}
+              onMapModeChange={setMapMode}
+              drawnParcels={drawnParcels}
+              onSaveParcel={handleSaveParcel}
+              onDeleteParcel={handleDeleteParcel}
               t={t}
             />
 
@@ -179,8 +221,14 @@ export const App: React.FC = () => {
         <FieldsPage
           locale={locale}
           searchQuery={searchQuery}
+          drawnParcels={drawnParcels}
           onInspectOnMap={(parcelId) => {
             setSelectedFieldId(parcelId);
+            setMapMode('aerial');
+            setActiveTab('Live Map');
+          }}
+          onOpenRealMap={() => {
+            setMapMode('satellite-real');
             setActiveTab('Live Map');
           }}
         />
@@ -193,6 +241,7 @@ export const App: React.FC = () => {
           weather={weather}
           worldBank={worldBank}
           osmParcels={osmParcels}
+          defaultAreaHa={selectedField.areaHa}
         />
       )}
 

@@ -15,6 +15,8 @@ import {
   RegionConfig,
   WorldBankAgriData,
 } from '../services/openData';
+import { ProfitSimulator } from './ProfitSimulator';
+import { SprayWindowStrip } from './SprayWindowStrip';
 
 interface AnalyticsPageProps {
   locale: Locale;
@@ -22,6 +24,7 @@ interface AnalyticsPageProps {
   weather: LiveWeatherData | null;
   worldBank: WorldBankAgriData | null;
   osmParcels: OsmParcel[];
+  defaultAreaHa: number;
 }
 
 export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
@@ -30,6 +33,7 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
   weather,
   worldBank,
   osmParcels,
+  defaultAreaHa,
 }) => {
   const isTr = locale === 'tr';
 
@@ -125,6 +129,22 @@ export const AnalyticsPage: React.FC<AnalyticsPageProps> = ({
           </div>
         </div>
       </div>
+
+      {/* 48-Hour Live Spray Window & Frost Alert */}
+      {weather && weather.spraySlots48h.length > 0 && (
+        <SprayWindowStrip
+          slots={weather.spraySlots48h}
+          frostAlert={weather.frostAlert}
+          locale={locale}
+        />
+      )}
+
+      {/* Parcel Cost & Profitability Simulator (TL/da + Excel CSV) */}
+      <ProfitSimulator
+        locale={locale}
+        region={region}
+        defaultAreaHa={defaultAreaHa}
+      />
 
       {/* Main Charts Row */}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">

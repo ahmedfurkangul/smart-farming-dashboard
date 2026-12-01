@@ -2,19 +2,25 @@ import React from 'react';
 import {
   Compass,
   Droplets,
+  Globe,
+  Layers,
   Maximize2,
   Minus,
   Plus,
+  Snowflake,
   Sun,
   Wind,
 } from 'lucide-react';
 import { FieldParcel, MapLayer } from '../data/farmData';
 import { Locale, Translations } from '../i18n';
 import {
+  DrawnParcel,
   LiveWeatherData,
+  RegionConfig,
   weatherCodeToLabel,
   windDegToCompass,
 } from '../services/openData';
+import { RealSatelliteMap } from './RealSatelliteMap';
 
 interface FieldMapOverlayProps {
   parcels: FieldParcel[];
@@ -30,6 +36,12 @@ interface FieldMapOverlayProps {
   weather: LiveWeatherData | null;
   locale: Locale;
   osmActive: boolean;
+  region: RegionConfig;
+  mapMode: 'aerial' | 'satellite-real';
+  onMapModeChange: (m: 'aerial' | 'satellite-real') => void;
+  drawnParcels: DrawnParcel[];
+  onSaveParcel: (p: DrawnParcel) => void;
+  onDeleteParcel: (id: string) => void;
   t: Translations;
 }
 
@@ -72,6 +84,12 @@ export const FieldMapOverlay: React.FC<FieldMapOverlayProps> = ({
   weather,
   locale,
   osmActive,
+  region,
+  mapMode,
+  onMapModeChange,
+  drawnParcels,
+  onSaveParcel,
+  onDeleteParcel,
   t,
 }) => {
   const layerFilter =
@@ -160,12 +178,43 @@ export const FieldMapOverlay: React.FC<FieldMapOverlayProps> = ({
 
       {/* Interactive Field Polygons & Callout Layer */}
       <div className="relative z-10 min-h-0 flex-1 overflow-hidden">
-        {/* Field Management Heading + Live Open-Meteo Weather Pills */}
+        {/* Field Management Heading + Mode Toggle + Live Open-Meteo Weather Pills */}
         <div className="pointer-events-auto absolute top-1 left-3 z-20">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <h1 className="text-[20px] font-light tracking-[-0.02em] text-[#f1f0f0] drop-shadow-[0_2px_10px_rgba(0,0,0,0.55)]">
               {t.fieldManagement}
             </h1>
+
+            {/* Aerial Concept vs Real MapLibre Satellite Switcher */}
+            <div className="glass-pill flex items-center gap-0.5 rounded-full p-0.5 text-[10px]">
+              <button
+                type="button"
+                aria-pressed={mapMode === 'aerial'}
+                onClick={() => onMapModeChange('aerial')}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 transition-all ${
+                  mapMode === 'aerial'
+                    ? 'bg-[#e6fdb0] font-semibold text-[#182014]'
+                    : 'text-[#f1f0f0]/70 hover:text-[#f1f0f0]'
+                }`}
+              >
+                <Layers className="h-3 w-3" />
+                {locale === 'tr' ? 'Hava Görünümü' : 'Aerial HUD'}
+              </button>
+              <button
+                type="button"
+                aria-pressed={mapMode === 'satellite-real'}
+                onClick={() => onMapModeChange('satellite-real')}
+                className={`flex items-center gap-1 rounded-full px-2.5 py-1 transition-all ${
+                  mapMode === 'satellite-real'
+                    ? 'bg-[#e6fdb0] font-semibold text-[#182014]'
+                    : 'text-[#f1f0f0]/70 hover:text-[#f1f0f0]'
+                }`}
+              >
+                <Globe className="h-3 w-3" />
+                {locale === 'tr' ? 'Gerçek Uydu (Çizim)' : 'Real Satellite'}
+              </button>
+            </div>
+
             {osmActive && (
               <span className="rounded-full border border-[#e6fdb0]/35 bg-[#e6fdb0]/12 px-2 py-0.5 text-[9.5px] font-medium text-[#e6fdb0]">
                 OSM Live
@@ -212,10 +261,31 @@ export const FieldMapOverlay: React.FC<FieldMapOverlayProps> = ({
                 </div>
               </div>
             </div>
+
+            {weather?.frostAlert.hasFrostRisk && (
+              <div className="glass-pill flex items-center gap-1.5 rounded-full border-[#8cc8e8]/45 bg-[#1a2b36]/80 px-3 py-1.5 text-[10.5px] text-[#bfe3f7] tabular-nums">
+                <Snowflake className="h-3.5 w-3.5 text-[#8cc8e8]" />
+                <span>
+                  {locale === 'tr'
+                    ? `Don Riski ${weather.frostAlert.minTemp48h}°C`
+                    : `Frost ${weather.frostAlert.minTemp48h}°C`}
+                </span>
+              </div>
+            )}
           </div>
         </div>
 
-        {/* SVG Parcel Polygons */}
+        {/* Real MapLibre Interactive Satellite View OR Cinematic Aerial SVG Polygons */}
+        {mapMode === 'satellite-real' ? (
+          <RealSatelliteMap
+            region={region}
+            layer={layer}
+            locale={locale}
+            drawnParcels={drawnParcels}
+            onSaveParcel={onSaveParcel}
+            onDeleteParcel={onDeleteParcel}
+          />
+        ) : (
         <svg
           viewBox="0 0 1000 600"
           preserveAspectRatio="xMidYMid slice"
@@ -347,6 +417,7 @@ export const FieldMapOverlay: React.FC<FieldMapOverlayProps> = ({
             );
           })}
         </svg>
+        )}
 
         {/* Right-edge Vertical Layer Switcher (Satellite / NDVI / Soil) */}
         <div className="pointer-events-auto absolute top-2 right-0 z-20 flex flex-col gap-1.5">

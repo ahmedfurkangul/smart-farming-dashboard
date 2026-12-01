@@ -3,6 +3,7 @@ import { ArrowUpRight, Clock, Radio } from 'lucide-react';
 import { IRRIGATION_MATRIX, YIELD_BARS } from '../data/farmData';
 import { Locale, Translations } from '../i18n';
 import { LiveWeatherData, RegionConfig } from '../services/openData';
+import { SprayWindowStrip } from './SprayWindowStrip';
 
 interface BottomDockProps {
   t: Translations;
@@ -273,6 +274,15 @@ export const BottomDock: React.FC<BottomDockProps> = ({
             <div className="font-medium text-[#f1f0f0]">6 km/h</div>
           </div>
         </div>
+
+        {weather && weather.spraySlots48h.length > 0 && (
+          <SprayWindowStrip
+            slots={weather.spraySlots48h}
+            frostAlert={null}
+            locale={locale}
+            compact
+          />
+        )}
       </article>
 
       {/* 3. Right Stacked Column: Irrigation Offset + Live Yield Volume */}

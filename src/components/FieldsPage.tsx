@@ -8,17 +8,22 @@ import {
 } from 'lucide-react';
 import { MOCK_FIELDS_LIST, MockFieldRow } from '../data/subPagesData';
 import { Locale } from '../i18n';
+import { DrawnParcel } from '../services/openData';
 
 interface FieldsPageProps {
   locale: Locale;
   searchQuery: string;
+  drawnParcels: DrawnParcel[];
   onInspectOnMap: (parcelId: string) => void;
+  onOpenRealMap: () => void;
 }
 
 export const FieldsPage: React.FC<FieldsPageProps> = ({
   locale,
   searchQuery,
+  drawnParcels,
   onInspectOnMap,
+  onOpenRealMap,
 }) => {
   const isTr = locale === 'tr';
   const [filter, setFilter] = useState<'all' | 'optimal' | 'watch' | 'stress'>(
@@ -100,6 +105,39 @@ export const FieldsPage: React.FC<FieldsPageProps> = ({
           ))}
         </div>
       </div>
+
+      {/* User-drawn Real Satellite Parcels */}
+      {drawnParcels.length > 0 && (
+        <section className="glass-card rounded-[20px] border-[#e6fdb0]/35 p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h2 className="text-[12.5px] font-medium text-[#e6fdb0]">
+              {isTr
+                ? `Haritada Çizdiğiniz Parseller (${drawnParcels.length})`
+                : `Your Drawn Satellite Parcels (${drawnParcels.length})`}
+            </h2>
+            <button
+              type="button"
+              onClick={onOpenRealMap}
+              className="glass-pill rounded-full px-3 py-1 text-[10px] text-[#e6fdb0] hover:bg-[#e6fdb0] hover:text-[#182014]"
+            >
+              {isTr ? 'Gerçek Uyduda Aç' : 'Open Real Satellite'}
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            {drawnParcels.map((dp) => (
+              <div
+                key={dp.id}
+                className="flex items-center justify-between rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-[11px]"
+              >
+                <span className="font-medium text-[#f1f0f0]">{dp.name}</span>
+                <span className="text-[#e6fdb0] tabular-nums">
+                  {dp.areaHa} ha ({Math.round(dp.areaHa * 10)} da)
+                </span>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Parcel Cards Grid */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
